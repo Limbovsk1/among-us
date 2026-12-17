@@ -1,0 +1,274 @@
+openapi: 3.1.0
+info:
+  title: Space Suspects Multiplayer API
+  version: 1.0.0
+  description: Authoritative public room backend for the local Space Suspects browser game.
+servers:
+  - url: /
+paths:
+  /api/health:
+    get:
+      summary: Service health
+      responses:
+        "200":
+          description: Healthy JSON response
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                properties:
+                  ok: { type: boolean, example: true }
+                  serverTime: { type: string, format: date-time }
+  /api/rooms:
+    post:
+      summary: Create a room and its host session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateRoomRequest" }
+            example:
+              name: "ARSEN"
+              color: "#2687ff"
+              difficulty: normal
+      responses:
+        "201":
+          description: Room and authenticated host session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    options: { $ref: "#/components/operations/CorsPreflight" }
+  /api/rooms/{code}/join:
+    post:
+      summary: Join a lobby and create an independent player session
+      parameters: [ { $ref: "#/components/parameters/RoomCode" } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/JoinRoomRequest" }
+            example: { name: "PLAYER2", color: "#ef3340" }
+      responses:
+        "200":
+          description: Joined room session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionResponse" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    options: { $ref: "#/components/operations/CorsPreflight" }
+  /api/rooms/{code}/state:
+    get:
+      summary: Read state tailored to the authenticated participant
+      parameters: [ { $ref: "#/components/parameters/RoomCode" } ]
+      security: [ { bearerAuth: [] } ]
+      responses:
+        "200":
+          description: Authoritative state without hidden roles
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GameState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    options: { $ref: "#/components/operations/CorsPreflight" }
+  /api/rooms/{code}/action:
+    post:
+      summary: Perform one authenticated game action
+      parameters: [ { $ref: "#/components/parameters/RoomCode" } ]
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ActionRequest" }
+            examples:
+              start: { value: { type: start } }
+              move: { value: { type: move, x: 1120, y: 520, facing: 1, moving: true, sequence: 42 } }
+              task: { value: { type: task, taskId: cafeteria } }
+              kill: { value: { type: kill, targetId: player_2 } }
+              report: { value: { type: report, bodyId: player_2 } }
+              vote: { value: { type: vote, targetId: skip } }
+              chat: { value: { type: chat, text: "Where was the body?" } }
+              continue: { value: { type: continue } }
+              leave: { value: { type: leave } }
+      responses:
+        "200":
+          description: Accepted action and latest tailored state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/GameState" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": { $ref: "#/components/responses/Conflict" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+    options: { $ref: "#/components/operations/CorsPreflight" }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque-high-entropy-session-token
+  parameters:
+    RoomCode:
+      name: code
+      in: path
+      required: true
+      schema: { type: string, pattern: "^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$", example: K7M2PQ }
+  operations:
+    CorsPreflight:
+      summary: CORS preflight
+      responses:
+        "204":
+          description: Allowed local frontend origin, methods and headers
+          headers:
+            Access-Control-Allow-Origin: { schema: { type: string } }
+            Access-Control-Allow-Methods: { schema: { type: string, example: GET,POST,OPTIONS } }
+            Access-Control-Allow-Headers: { schema: { type: string, example: Content-Type,Authorization } }
+  responses:
+    BadRequest: { description: Invalid input, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Unauthorized: { description: Missing or invalid bearer token, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Forbidden: { description: Authenticated but not allowed, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    NotFound: { description: Room or entity not found, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    Conflict: { description: Action conflicts with current phase/state, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+    RateLimited: { description: Too many requests, content: { application/json: { schema: { $ref: "#/components/schemas/ErrorEnvelope" } } } }
+  schemas:
+    Color:
+      type: string
+      enum: ["#ef3340", "#2687ff", "#ffd43b", "#35d07f", "#ff70b7", "#ff8b2c", "#9b6cff", "#e9f2f5", "#45d9e8"]
+    Difficulty: { type: string, enum: [easy, normal, hard], default: normal }
+    CreateRoomRequest:
+      type: object
+      additionalProperties: false
+      required: [name, color]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 12 }
+        color: { $ref: "#/components/schemas/Color" }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+    JoinRoomRequest:
+      type: object
+      additionalProperties: false
+      required: [name, color]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 12 }
+        color: { $ref: "#/components/schemas/Color" }
+    SessionResponse:
+      type: object
+      required: [roomCode, playerId, sessionToken, host, state]
+      properties:
+        roomCode: { type: string, example: K7M2PQ }
+        playerId: { type: string, example: player_a91f }
+        sessionToken: { type: string, minLength: 32 }
+        host: { type: boolean }
+        state: { $ref: "#/components/schemas/GameState" }
+    Participant:
+      type: object
+      required: [id, name, color, x, y, facing, moving, alive, bot]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        color: { $ref: "#/components/schemas/Color" }
+        x: { type: number }
+        y: { type: number }
+        facing: { type: integer, enum: [-1, 1] }
+        moving: { type: boolean }
+        alive: { type: boolean }
+        bot: { type: boolean }
+    Body:
+      type: object
+      required: [id, name, color, x, y, reported]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        color: { $ref: "#/components/schemas/Color" }
+        x: { type: number }
+        y: { type: number }
+        reported: { type: boolean }
+    Task:
+      type: object
+      required: [id, name, room, x, y, done, progress]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        room: { type: string }
+        x: { type: number }
+        y: { type: number }
+        done: { type: boolean }
+        progress: { type: number, minimum: 0, maximum: 1 }
+    ChatMessage:
+      type: object
+      required: [id, authorId, authorName, color, text, witness, createdAt]
+      properties:
+        id: { type: string }
+        authorId: { type: string }
+        authorName: { type: string }
+        color: { $ref: "#/components/schemas/Color" }
+        text: { type: string, maxLength: 160 }
+        witness: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    SelfState:
+      type: object
+      required: [id, role, alive, tasks, killCooldown, hasVoted, vote]
+      properties:
+        id: { type: string }
+        role: { type: string, enum: [crew, impostor] }
+        alive: { type: boolean }
+        tasks: { type: array, items: { $ref: "#/components/schemas/Task" } }
+        killCooldown: { type: number }
+        hasVoted: { type: boolean }
+        vote: { type: [string, "null"] }
+    GameState:
+      type: object
+      required: [code, phase, hostId, difficulty, serverTime, meetingEndsAt, players, bodies, chat, winner, endReason, self]
+      properties:
+        code: { type: string }
+        phase: { type: string, enum: [lobby, playing, report, meeting, ended] }
+        hostId: { type: string }
+        difficulty: { $ref: "#/components/schemas/Difficulty" }
+        serverTime: { type: string, format: date-time }
+        meetingEndsAt: { type: [string, "null"], format: date-time }
+        players: { type: array, items: { $ref: "#/components/schemas/Participant" } }
+        bodies: { type: array, items: { $ref: "#/components/schemas/Body" } }
+        reportedBodyId: { type: [string, "null"] }
+        reporterId: { type: [string, "null"] }
+        chat: { type: array, maxItems: 30, items: { $ref: "#/components/schemas/ChatMessage" } }
+        votesClosed: { type: boolean }
+        voteCounts: { type: object, additionalProperties: { type: integer } }
+        voteSummary: { type: array, items: { type: object, properties: { voterId: { type: string }, targetId: { type: string } } } }
+        winner: { type: [string, "null"], enum: [crew, impostor, null] }
+        endReason: { type: [string, "null"] }
+        self: { $ref: "#/components/schemas/SelfState" }
+    ActionRequest:
+      type: object
+      required: [type]
+      properties:
+        type: { type: string, enum: [start, move, task, kill, report, vote, chat, continue, leave] }
+        x: { type: number }
+        y: { type: number }
+        facing: { type: integer, enum: [-1, 1] }
+        moving: { type: boolean }
+        sequence: { type: integer, minimum: 0 }
+        taskId: { type: string }
+        targetId: { type: string, description: Player id for kill, or player id/skip for vote }
+        bodyId: { type: string }
+        text: { type: string, maxLength: 160 }
+      discriminator:
+        propertyName: type
+    ErrorEnvelope:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, example: INVALID_ACTION }
+            message: { type: string, example: Action is not allowed in the current phase }
